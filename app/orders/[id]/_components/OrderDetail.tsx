@@ -1,14 +1,15 @@
 import Link from "next/link"
-import { ArrowLeft, Receipt } from "lucide-react"
+import { ArrowLeft, ArrowRightLeft, Receipt } from "lucide-react"
 import { getNextStates } from "@/lib/services/fsmService"
 import type { EventActor, OrderStatus, PaymentSource } from "@/lib/generated/prisma/client"
-import type { OrderWithRelations } from "@/lib/services/orderService"
+import type { OrderWithRelations, OrderNoteWithEditor } from "@/lib/services/orderService"
 import { StatusBadge } from "@/app/_components/StatusBadge"
 import { TransitionButtons } from "@/app/admin/orders/[id]/_components/TransitionButtons"
 import { ConfirmPaymentForm } from "@/app/admin/orders/[id]/_components/ConfirmPaymentForm"
 import { AdjustRequiredForm } from "@/app/admin/orders/[id]/_components/AdjustRequiredForm"
 import { fetchRate } from "@/lib/services/currencyService"
 import { UserAvatar } from "@/app/_components/UserAvatar"
+import { InternalNoteBox } from "@/app/admin/orders/[id]/_components/InternalNoteBox"
 
 // ── Formatters ────────────────────────────────────────────────────────────────
 
@@ -52,7 +53,7 @@ const STATUS_LABEL: Record<OrderStatus, string> = {
   REFUNDED: "Refunded",
 }
 
-// ── Actor badge styles + labels (admin only) ─────────────────────────────────
+// ── Actor badge styles + labels ───────────────────────────────────────────────
 
 const ACTOR_STYLES: Record<EventActor, string> = {
   ADMIN: "bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-400",
@@ -61,10 +62,19 @@ const ACTOR_STYLES: Record<EventActor, string> = {
   SYSTEM: "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400",
 }
 
+// Admin: shows actual actorName when available, falls back to this.
 const ACTOR_LABEL: Record<EventActor, string> = {
   ADMIN: "Admin",
   BOT: "Bot",
   CLIENT: "Client",
+  SYSTEM: "System",
+}
+
+// Client: role-type only — no personal names, but enough to know human vs automated.
+const CLIENT_ACTOR_LABEL: Record<EventActor, string> = {
+  ADMIN: "Operator",
+  BOT: "System",
+  CLIENT: "You",
   SYSTEM: "System",
 }
 
@@ -100,9 +110,11 @@ interface OrderDetailProps {
   isAdmin: boolean
   /** Breadcrumb back link (e.g. "/admin"). Omit to hide the breadcrumb. */
   backHref?: string
+  /** Admin-only internal note. Fetched separately — never included in public API responses. */
+  orderNote?: OrderNoteWithEditor | null
 }
 
-export async function OrderDetail({ order, isAdmin, backHref }: Readonly<OrderDetailProps>) {
+export async function OrderDetail({ order, isAdmin, backHref, orderNote }: Readonly<OrderDetailProps>) {
   const { user, payments, adjustments, events } = order
   const requiredRub = order.requiredRub.toNumber()
   const paidRub = order.paidRub.toNumber()
@@ -111,6 +123,7 @@ export async function OrderDetail({ order, isAdmin, backHref }: Readonly<OrderDe
   const nextStates = getNextStates(order.status)
   const canPay = PAYABLE.has(order.status)
   const canAdjust = ADJUSTABLE.has(order.status)
+  const confirmPaymentKey = canPay ? crypto.randomUUID() : ""
 
   // ── Ruble estimate ──────────────────────────────────────────────────────────
   // Shown when requiredRub is not yet set but originalPrice is available.
@@ -375,7 +388,7 @@ export async function OrderDetail({ order, isAdmin, backHref }: Readonly<OrderDe
               <div className="bg-white dark:bg-zinc-900 rounded-xl border border-zinc-200 dark:border-zinc-700 overflow-hidden">
                 <SectionHeader title="Confirm payment" />
                 <div className="p-4">
-                  <ConfirmPaymentForm orderId={order.id} remainingBalanceRub={balance} />
+                  <ConfirmPaymentForm key={confirmPaymentKey} orderId={order.id} remainingBalanceRub={balance} initialIdempotencyKey={confirmPaymentKey} />
                 </div>
               </div>
             )}
@@ -388,6 +401,36 @@ export async function OrderDetail({ order, isAdmin, backHref }: Readonly<OrderDe
                 </div>
               </div>
             )}
+
+            {/* BLOCKED: Transfer order — needs a user-picker component (no "List Users" modal yet).
+                  API is ready: POST /api/orders/:id/transfer { targetUserId, reason }
+                  Build user search/lookup first, then wire targetUserId + reason into this card. */}
+            <div className="bg-white dark:bg-zinc-900 rounded-xl border border-zinc-200 dark:border-zinc-700 overflow-hidden">
+              <SectionHeader title="Transfer order" />
+              <div className="p-4">
+                <button
+                  disabled
+                  title="Requires user lookup — not yet implemented"
+                  className="w-full inline-flex items-center justify-center gap-2 border border-zinc-200 dark:border-zinc-700 rounded-lg px-3 py-2 text-xs font-medium text-zinc-400 dark:text-zinc-600 bg-zinc-50 dark:bg-zinc-800/50 cursor-not-allowed"
+                >
+                  <ArrowRightLeft size={13} />
+                  Transfer to another account
+                </button>
+              </div>
+            </div>
+
+            <div className="bg-white dark:bg-zinc-900 rounded-xl border border-zinc-200 dark:border-zinc-700 overflow-hidden">
+              <SectionHeader title="Internal note" />
+              <div className="p-4">
+                <InternalNoteBox
+                  orderId={order.id}
+                  initialNote={orderNote?.note ?? null}
+                  initialUpdatedAt={orderNote?.updatedAt ?? null}
+                  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- intentional: || skips empty strings, ?? does not
+                  initialEditorName={orderNote?.editor?.handle?.trim() || orderNote?.editor?.name?.trim() || null}
+                />
+              </div>
+            </div>
           </div>
         )}
       </div>
@@ -398,38 +441,51 @@ export async function OrderDetail({ order, isAdmin, backHref }: Readonly<OrderDe
         {visibleEvents.length === 0 ? (
           <p className="px-5 py-8 text-sm text-zinc-400 dark:text-zinc-500 text-center">No events recorded.</p>
         ) : (
-          <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
-            {visibleEvents.map((ev) => (
-              <div key={ev.id} className="px-5 py-3.5 flex items-start gap-4">
-                <span className="text-xs text-zinc-400 dark:text-zinc-500 whitespace-nowrap tabular-nums mt-0.5 w-32 shrink-0">
-                  {SHORT_TIME.format(ev.createdAt)}
-                </span>
-                {isAdmin ? (
-                  <>
-                    <span
-                      className={`text-xs font-medium px-1.5 py-0.5 rounded shrink-0 mt-0.5 ${ACTOR_STYLES[ev.actor]}`}
-                    >
-                      {ev.actorName ?? ACTOR_LABEL[ev.actor]}
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-zinc-100 dark:border-zinc-800 text-left">
+                <th className="pl-5 pr-4 py-2.5 text-xs font-medium text-zinc-400 dark:text-zinc-500">Time</th>
+                <th className="pr-3 py-2.5 text-xs font-medium text-zinc-400 dark:text-zinc-500">Role</th>
+                {isAdmin && <th className="pr-4 py-2.5 text-xs font-medium text-zinc-400 dark:text-zinc-500">Name</th>}
+                <th className="pr-5 py-2.5 text-xs font-medium text-zinc-400 dark:text-zinc-500">Event</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+              {visibleEvents.map((ev) => (
+                <tr key={ev.id} className="align-top">
+                  <td className="pl-5 pr-4 py-3.5 text-xs text-zinc-400 dark:text-zinc-500 whitespace-nowrap tabular-nums">
+                    {SHORT_TIME.format(ev.createdAt)}
+                  </td>
+                  <td className="pr-3 py-3.5 whitespace-nowrap">
+                    <span className={`text-xs font-medium px-1.5 py-0.5 rounded ${ACTOR_STYLES[ev.actor]}`}>
+                      {isAdmin ? ACTOR_LABEL[ev.actor] : CLIENT_ACTOR_LABEL[ev.actor]}
                     </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm text-zinc-700 dark:text-zinc-300 break-words">{ev.message}</p>
-                      {ev.oldStatus != null &&
-                        ev.newStatus != null &&
-                        ev.oldStatus !== ev.newStatus && (
-                          <p className="text-xs text-zinc-400 dark:text-zinc-500 mt-0.5">
-                            {STATUS_LABEL[ev.oldStatus]} → {STATUS_LABEL[ev.newStatus]}
-                          </p>
-                        )}
-                    </div>
-                  </>
-                ) : (
-                  <p className="text-sm text-zinc-700 dark:text-zinc-300">
-                    {ev.newStatus == null ? ev.message : STATUS_LABEL[ev.newStatus]}
-                  </p>
-                )}
-              </div>
-            ))}
-          </div>
+                  </td>
+                  {isAdmin && (
+                    <td className="pr-4 py-3.5 whitespace-nowrap">
+                      {(ev.actorName != null || ev.actor === "CLIENT" || ev.actor === "ADMIN") && (
+                        <span className={`text-xs font-medium px-1.5 py-0.5 rounded ${ACTOR_STYLES[ev.actor]}`}>
+                          {ev.actorName ?? "Anonymous"}
+                        </span>
+                      )}
+                    </td>
+                  )}
+                  <td className="pr-5 py-3.5 w-full">
+                    {ev.message != null && (
+                      <p className="text-zinc-700 dark:text-zinc-300 break-words">{ev.message}</p>
+                    )}
+                    {ev.oldStatus != null &&
+                      ev.newStatus != null &&
+                      ev.oldStatus !== ev.newStatus && (
+                        <p className="text-xs text-zinc-400 dark:text-zinc-500 mt-0.5">
+                          {STATUS_LABEL[ev.oldStatus]} → {STATUS_LABEL[ev.newStatus]}
+                        </p>
+                      )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         )}
       </div>
     </main>

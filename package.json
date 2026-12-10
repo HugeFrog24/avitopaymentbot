@@ -12,17 +12,17 @@
     "format:check": "prettier --check ."
   },
   "dependencies": {
-    "@better-auth/api-key": "^1.5.2",
-    "@prisma/adapter-pg": "^7.4.2",
-    "@prisma/client": "^7.4.2",
-    "better-auth": "^1.5.2",
+    "@better-auth/api-key": "1.7.30",
+    "@prisma/adapter-pg": "^7.10.1",
+    "@prisma/client": "^7.10.1",
+    "better-auth": "1.7.30",
     "boring-avatars": "^2.0.4",
-    "fast-xml-parser": "^5.4.2",
-    "lucide-react": "^0.576.0",
-    "next": "16.1.6",
-    "nodemailer": "^8.0.1",
-    "react": "19.2.4",
-    "react-dom": "19.2.4"
+    "fast-xml-parser": "^5.8.0",
+    "lucide-react": "^1.16.0",
+    "next": "16.5.1",
+    "nodemailer": "^10.6.6",
+    "react": "19.2.6",
+    "react-dom": "19.2.6"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
@@ -34,20 +34,19 @@
     ]
   },
   "devDependencies": {
-    "@tailwindcss/postcss": "^4.2.1",
-    "@types/node": "^22",
-    "@types/nodemailer": "^7.0.11",
-    "@types/react": "^19.2.14",
+    "@tailwindcss/postcss": "^4.3.0",
+    "@types/node": "^25.9.1",
+    "@types/react": "^19.2.15",
     "@types/react-dom": "^19.2.3",
-    "dotenv": "^17.3.1",
-    "eslint": "^9",
-    "eslint-config-next": "16.1.6",
+    "dotenv": "^17.4.2",
+    "eslint": "^9.38.0",
+    "eslint-config-next": "16.5.1",
     "eslint-config-prettier": "^10.1.8",
-    "prettier": "3.8.1",
-    "prisma": "^7.4.2",
-    "tailwindcss": "^4.2.1",
-    "tsx": "^4.21.0",
-    "typescript": "^5.9.3",
-    "typescript-eslint": "^8.56.1"
+    "prettier": "3.8.3",
+    "prisma": "^7.10.1",
+    "tailwindcss": "^4.3.0",
+    "tsx": "^4.22.3",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.59.4"
   }
 }
